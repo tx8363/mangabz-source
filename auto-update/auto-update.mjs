@@ -127,12 +127,38 @@ async function pickRoute() {
 // ---------------------------------------------------------------------------
 // git 封装
 // ---------------------------------------------------------------------------
+function resolveGitHubToken() {
+  for (const key of ['GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_MCP_TOKEN']) {
+    const v = (process.env[key] || '').trim();
+    if (v) return { token: v, source: `环境变量 ${key}` };
+  }
+  const candidates = [];
+  if (process.env.DSH_HOME) candidates.push(path.join(process.env.DSH_HOME, '.credentials.yaml'));
+  candidates.push('D:/DSH-HOME/.credentials.yaml');
+  candidates.push(path.join(process.env.USERPROFILE || process.env.HOME || '', '.dsh', '.credentials.yaml'));
+  for (const file of candidates) {
+    try {
+      if (!fs.existsSync(file)) continue;
+      const text = fs.readFileSync(file, 'utf8');
+      const m = text.match(/^\s*GITHUB_MCP_TOKEN:\s*['"]?([^\s'"]+)['"]?\s*$/m);
+      if (m && m[1]) return { token: m[1], source: file };
+    } catch {}
+  }
+  return { token: '', source: '' };
+}
+
 let GIT_PROXY = '';
+let GIT_TOKEN = '';
 function git(argsList, options = {}) {
   const full = ['-C', REPO_DIR];
   if (GIT_PROXY) full.push('-c', `http.proxy=${GIT_PROXY}`);
+  if (GIT_TOKEN) {
+    full.push('-c', 'credential.helper=',
+      '-c', 'credential.helper=!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=$MANGO_GIT_TOKEN"; fi; }; f');
+  }
   full.push(...argsList);
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(options.env || {}) };
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...(options.env || {}) };
+  if (GIT_TOKEN) env.MANGO_GIT_TOKEN = GIT_TOKEN;
   const res = spawnSync('git', full, { encoding: 'utf8', timeout: 120000, env, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return { status: res.status === null ? 1 : res.status, stdout: res.stdout || '', stderr: res.stderr || '', error: res.error };
 }
@@ -218,6 +244,10 @@ async function main() {
   const route = await pickRoute();
   if (!route) throw new Error('没有可用线路：GitHub 与 www.mangabz.com 均无法访问，请确认网络或 Clash 已启动');
   GIT_PROXY = route.url || '';
+  const cred = resolveGitHubToken();
+  GIT_TOKEN = cred.token;
+  if (GIT_TOKEN) log(`GitHub 凭据已加载（来源：${cred.source}）`);
+  else log('未找到 GitHub 凭据，将尝试使用系统已有的 git 登录态');
 
   // 1) 拉取远端
   log(`拉取 origin/${BRANCH} ...`);
