@@ -1,4 +1,4 @@
-# Mangabz 漫画源自动更新 · 看门狗（隐藏运行，检测文件变化即执行 auto-update.mjs）
+﻿# Mangabz 漫画源自动更新 · 看门狗（隐藏运行，检测文件变化即执行 auto-update.mjs）
 # 日志：auto-update/auto-update.log
 $ErrorActionPreference = 'SilentlyContinue'
 $PSScriptRootPath = $PSScriptRoot

@@ -347,6 +347,54 @@ async function main() {
     pushed = true;
   }
 
+  // 3.5) 同步到本机 MyComic（MyDouyin 的漫画模式）已安装源，解决 CDN 缓存与手动刷新问题
+  function getMyDouyinDataDir() {
+    const base = process.env.APPDATA || '';
+    if (!base) return null;
+    const dir = path.join(base, 'douyin');
+    return fs.existsSync(dir) ? dir : null;
+  }
+  function syncLocalMyComic(version) {
+    const dataDir = getMyDouyinDataDir();
+    if (!dataDir) { log('未找到 MyDouyin 数据目录，跳过本机同步'); return; }
+    const installedDir = path.join(dataDir, 'comic-sources');
+    const installedJs = path.join(installedDir, 'mangabz.js');
+    const sourcesFile = path.join(dataDir, 'comic-sources.json');
+    let hasInstalled = false;
+    try {
+      if (fs.existsSync(sourcesFile)) {
+        const arr = JSON.parse(fs.readFileSync(sourcesFile, 'utf8'));
+        if (Array.isArray(arr) && arr.some((x) => x && x.key === 'mangabz')) hasInstalled = true;
+      }
+    } catch {}
+    if (!hasInstalled && !fs.existsSync(installedJs)) { log('本机 MyComic 尚未安装 Mangabz 源，跳过同步'); return; }
+    try {
+      if (!fs.existsSync(installedDir)) fs.mkdirSync(installedDir, { recursive: true });
+      let changed = false;
+      const curJs = fs.existsSync(installedJs) ? fs.readFileSync(installedJs, 'utf8') : '';
+      if (curJs !== localJs) { fs.writeFileSync(installedJs, localJs, 'utf8'); changed = true; }
+      const reposFile = path.join(dataDir, 'comic-repos.json');
+      if (fs.existsSync(reposFile)) {
+        try {
+          const repos = JSON.parse(fs.readFileSync(reposFile, 'utf8'));
+          if (Array.isArray(repos)) {
+            let rm = false;
+            for (const repo of repos) {
+              if (!repo || !Array.isArray(repo.sources)) continue;
+              if (!String(repo.url || '').includes(REPO_SLUG)) continue;
+              for (const s of repo.sources) {
+                if (s && s.key === 'mangabz' && String(s.version) !== version) { s.version = version; rm = true; }
+              }
+            }
+            if (rm) { repo.updatedAt = new Date().toISOString(); fs.writeFileSync(reposFile, JSON.stringify(repos, null, 2) + '\n', 'utf8'); changed = true; }
+          }
+        } catch {}
+      }
+      log(changed ? `已同步本机 MyComic 已安装源至 v${version}（如应用未刷新，重启 MyDouyin 即可生效）` : `本机 MyComic 已安装源已是 v${version}`);
+    } catch (e) { log('同步本机 MyComic 失败（不影响 GitHub 更新）：' + e.message); }
+  }
+  if (!DRY_RUN) syncLocalMyComic(targetVersion);
+
   // 4) 校验：以 GitHub API 读到的 main 分支内容为准；Raw / jsDelivr 只做提示
   const ghApiOk = (() => {
     try {

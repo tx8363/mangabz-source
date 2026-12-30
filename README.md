@@ -1,27 +1,35 @@
 # Mangabz 漫画源（Venera / Venera-Next）
 
-针对 `https://www.mangabz.com/` 编写的漫画源，支持搜索、探索、题材分类、漫画详情、完整章节目录与章节图片阅读。
+针对 `https://www.mangabz.com/` 编写的漫画源，支持搜索、探索、题材分类、详情、完整章节目录与章节图片阅读。
 
-## 一键导入（源仓库 JSON 地址）
+## 一键导入
 
-在 Venera / Venera-Next 的「漫画源 → 添加来源」粘贴下面任意一个地址，预览出现 **Mangabz 1.0.0** 后勾选安装：
+- **源仓库 JSON（推荐用 GitHub Raw，实时不缓存）**：`https://raw.githubusercontent.com/tx8363/mangabz-source/main/index.json`
+- 源仓库 JSON（jsDelivr，国内较快，但 `@main` 有缓存延迟）：`https://cdn.jsdelivr.net/gh/tx8363/mangabz-source@main/index.json`
+- 直接导入脚本：`https://raw.githubusercontent.com/tx8363/mangabz-source/main/mangabz.js`
 
-- jsDelivr（国内较快）：`https://cdn.jsdelivr.net/gh/tx8363/mangabz-source@main/index.json`
-- GitHub Raw：`https://raw.githubusercontent.com/tx8363/mangabz-source/main/index.json`
+导入步骤（MyComic / MyDouyin）：漫画 → 漫源管理 → 订阅漫源仓库 (index.json) → 粘贴上面的 index.json 地址 → 添加仓库 → 在 Mangabz 条目上点「安装」。
+（Venera / Venera-Next：设置 → 漫画源 → 添加来源 → 粘贴地址 → 安装。）
 
-## 直接导入 JS 脚本
+## 自动更新（不需要手工维护）
 
-在「漫画源 → 添加来源」粘贴脚本地址，或从文件导入本仓库的 `mangabz.js`：
+仓库内置了自动更新工具 `auto-update/`，以后站点改版只需要：
 
-- `https://cdn.jsdelivr.net/gh/tx8363/mangabz-source@main/mangabz.js`
-- `https://raw.githubusercontent.com/tx8363/mangabz-source/main/mangabz.js`
+1. 修改仓库根目录的 `mangabz.js`（版本号不用管，脚本会自动 +1；想自己指定新版本号也行）。
+2. 在仓库目录运行任意一个：
+   - `auto-update\自动更新.bat`（双击，最简单）
+   - `node auto-update/auto-update.mjs`
+3. 脚本会自动：探测可用代理/网络 → 内容有变化则递增版本号（`mangabz.js` 与 `index.json` 两处一致）→ 提交并 push 到 GitHub `main` → 刷新 jsDelivr 缓存 → 校验 GitHub 上的内容 → 同步到本机 MyComic 的已安装源。
+
+`auto-update/静默启动看门狗.vbs` 会启动一个隐藏看门狗（`watch-update.ps1`）：每次开机自动运行，之后每 5 秒检查一次，发现 `mangabz.js` / `index.json` / `README.md` 被改动就自动执行上面的流程。运行日志在 `auto-update/auto-update.log`。
 
 ## 文件说明
 
 | 文件 | 用途 |
 | --- | --- |
-| `mangabz.js` | 漫画源脚本本体 |
+| `mangabz.js` | 漫画源脚本本体（模块入口） |
 | `index.json` | 源仓库清单（`fileName` 相对路径指向同目录的 `mangabz.js`） |
+| `auto-update/` | 自动更新工具（Node 脚本 + 双击 bat + 看门狗） |
 
 ## 功能
 
@@ -35,4 +43,4 @@
 ## 说明
 
 - 本仓库仅提供阅读器扩展规则，不存储任何漫画内容，所有图片与文字均来自原站点。
-- 站点改版或换域名时可能需要更新脚本内的 `base` 地址或选择器。
+- 站点改版或换域名时，更新 `mangabz.js` 后运行自动更新即可，不需要手工改 `index.json`。
