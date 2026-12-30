@@ -1,4 +1,7 @@
 # 自动更新运行日志与看门狗状态（不入库）
 auto-update/auto-update.log
 auto-update/.watch-state
+# 旧的本地暂存目录与个人使用说明（不入库）
+app/
+使用说明.md
 *.tmp
