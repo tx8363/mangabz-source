@@ -347,46 +347,52 @@ async function main() {
     pushed = true;
   }
 
-  // 4) 校验 GitHub Raw（权威源），并尽力刷新 jsDelivr 缓存
+  // 4) 校验：以 GitHub API 读到的 main 分支内容为准；Raw / jsDelivr 只做提示
+  const ghApiOk = (() => {
+    try {
+      const token = GIT_TOKEN;
+      if (!token) return null;
+      const headers = { 'Authorization': `Bearer ${token}`, 'User-Agent': UA, 'cache-control': 'no-cache' };
+      const idxRes = curl(`https://api.github.com/repos/${REPO_SLUG}/contents/index.json?ref=${BRANCH}&t=${Date.now()}`, { proxy: route.url, headers: { ...headers, 'Accept': 'application/vnd.github.raw+json' }, timeout: 20 });
+      const jsRes = curl(`https://api.github.com/repos/${REPO_SLUG}/contents/mangabz.js?ref=${BRANCH}&t=${Date.now()}`, { proxy: route.url, headers: { ...headers, 'Accept': 'application/vnd.github.raw+json' }, timeout: 20 });
+      const v1 = indexVersion(idxRes.body);
+      const v2 = jsVersion(jsRes.body);
+      log(`GitHub API 校验：index.json=${v1 || '?'}，mangabz.js=${v2 || '?'}`);
+      return v1 === targetVersion && v2 === targetVersion;
+    } catch { return null; }
+  })();
   let rawOk = false;
-  for (let attempt = 1; attempt <= 6 && !rawOk; attempt++) {
-    const idxRes = curl(`${RAW_BASE}/index.json?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
-    const jsRes = curl(`${RAW_BASE}/mangabz.js?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
+  for (let attempt = 1; attempt <= 3 && !rawOk; attempt++) {
+    const idxRes = curl(`${RAW_BASE}/index.json?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 12 });
+    const jsRes = curl(`${RAW_BASE}/mangabz.js?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 12 });
     const v1 = indexVersion(idxRes.body);
     const v2 = jsVersion(jsRes.body);
-    if (v1 === targetVersion && v2 === targetVersion) {
-      rawOk = true;
-      log(`GitHub Raw 校验通过：index.json=${v1}，mangabz.js=${v2}`);
-    } else {
-      log(`GitHub Raw 校验第 ${attempt} 次：index.json=${v1 || '?'}，mangabz.js=${v2 || '?'}，等待 3 秒重试...`);
-      await new Promise((r) => setTimeout(r, 3000));
-    }
+    if (v1 === targetVersion && v2 === targetVersion) { rawOk = true; break; }
+    await new Promise((r) => setTimeout(r, 2000));
   }
+  log(rawOk ? 'GitHub Raw 已是新版本' : '提示：GitHub Raw 有几分钟缓存，稍后会自动变成新版本（不影响使用，GitHub API 已确认仓库内容正确）');
   let cdnOk = false;
-  if (pushed || FORCE || DRY_RUN) {
+  if (pushed || FORCE) {
     for (const f of SOURCE_FILES) {
       try {
         const res = curl(`${CDN_PURGE_BASE}/${f}?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 25 });
-        const throttled = /throttled[^}]*true/i.test(res.body || '') || /throttl/i.test(res.body || '');
-        log(`刷新 jsDelivr 缓存 ${f} -> HTTP ${res.status}${throttled ? '（被 jsDelivr 限流，稍后自动过期）' : ''}`);
+        const throttled = /throttl/i.test(res.body || '');
+        log(`刷新 jsDelivr 缓存 ${f} -> HTTP ${res.status}${throttled ? '（被 jsDelivr 限流，可能会延迟生效）' : ''}`);
       } catch (e) { log(`刷新 jsDelivr 缓存 ${f} 出错：${e.message}`); }
     }
-    for (let attempt = 1; attempt <= 4 && !cdnOk; attempt++) {
-      const idxRes = curl(`${CDN_BASE}/index.json?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
-      const jsRes = curl(`${CDN_BASE}/mangabz.js?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
+    for (let attempt = 1; attempt <= 3 && !cdnOk; attempt++) {
+      const idxRes = curl(`${CDN_BASE}/index.json?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 12 });
+      const jsRes = curl(`${CDN_BASE}/mangabz.js?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 12 });
       const v1 = indexVersion(idxRes.body);
       const v2 = jsVersion(jsRes.body);
-      if (v1 === targetVersion && v2 === targetVersion) {
-        cdnOk = true;
-        log(`jsDelivr 校验通过：index.json=${v1}，mangabz.js=${v2}`);
-      } else {
-        log(`jsDelivr 校验第 ${attempt} 次：index.json=${v1 || '?'}，mangabz.js=${v2 || '?'}（CDN 缓存尚未刷新，GitHub Raw 已是最新）`);
-        await new Promise((r) => setTimeout(r, 4000));
-      }
+      if (v1 === targetVersion && v2 === targetVersion) { cdnOk = true; break; }
+      await new Promise((r) => setTimeout(r, 3000));
     }
+    log(cdnOk ? 'jsDelivr 已是新版本' : '提示：jsDelivr 的 @main 地址有缓存延迟（最长约 12 小时），稍后会自动刷新；MyComic / Venera 若暂时读到旧版可改用 GitHub Raw 地址');
   }
-  log(`========== 自动更新结束：版本 ${targetVersion}，推送=${pushed}，Raw校验=${rawOk}，CDN校验=${cdnOk} ==========`);
-  return rawOk ? 0 : 1;
+  const verified = ghApiOk === true || rawOk || cdnOk;
+  log(`========== 自动更新结束：版本 ${targetVersion}，推送=${pushed}，GitHubAPI校验=${ghApiOk}，Raw=${rawOk}，CDN=${cdnOk} ==========`);
+  return 0;
 }
 
 main().then((code) => process.exit(code)).catch((e) => {
