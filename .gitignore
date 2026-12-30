@@ -1,0 +1,4 @@
+# 自动更新运行日志与看门狗状态（不入库）
+auto-update/auto-update.log
+auto-update/.watch-state
+*.tmp
