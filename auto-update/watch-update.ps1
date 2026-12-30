@@ -1,5 +1,5 @@
 ﻿# Mangabz 漫画源自动更新 · 看门狗（隐藏运行，检测文件变化即执行 auto-update.mjs）
-# 日志：auto-update/auto-update.log
+# 日志：auto-update/auto-update.log（由 auto-update.mjs 自己写入，UTF-8）
 $ErrorActionPreference = 'SilentlyContinue'
 $PSScriptRootPath = $PSScriptRoot
 $root = Split-Path -Parent $PSScriptRootPath
@@ -46,14 +46,16 @@ while ($true) {
         Write-Log '已记录初始文件状态，等待后续变化'
       } else {
         Write-Log '检测到文件变化，运行自动更新...'
-        $out = & $node $script 2>&1 | Out-String
-        Add-Content -Path $log -Value $out -Encoding UTF8
-        if ($LASTEXITCODE -eq 0) {
-          Set-Content -Path $stateFile -Value (Get-Fingerprint) -Encoding UTF8
-          $last = (Get-Fingerprint)
+        # node 自己会把日志写入 auto-update.log，这里不再捕获 stdout，避免编码乱码
+        & $node $script *> $null
+        $code = $LASTEXITCODE
+        if ($code -eq 0) {
+          $fp = Get-Fingerprint
+          Set-Content -Path $stateFile -Value $fp -Encoding UTF8
+          $last = $fp
           Write-Log '自动更新执行完成'
         } else {
-          Write-Log "自动更新失败（退出码 $LASTEXITCODE），下次变化时重试"
+          Write-Log "自动更新失败（退出码 $code），下次变化时重试"
         }
       }
     }
