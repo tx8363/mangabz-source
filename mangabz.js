@@ -10,7 +10,7 @@
 class Mangabz extends ComicSource {
   name = "Mangabz";
   key = "mangabz";
-  version = "1.0.3";
+  version = "1.0.4";
   minAppVersion = "1.4.0";
   url = "";
 
@@ -391,4 +391,3 @@ class Mangabz extends ComicSource {
     onClickTag: (namespace, tag) => ({ page: "search", attributes: { text: tag } })
   };
 }\n
-// watcher test line
