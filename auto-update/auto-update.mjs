@@ -347,29 +347,46 @@ async function main() {
     pushed = true;
   }
 
-  // 4) 刷新 jsDelivr 缓存并校验
-  for (const f of SOURCE_FILES) {
-    try {
-      const res = curl(`${CDN_PURGE_BASE}/${f}?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 20 });
-      log(`刷新 jsDelivr 缓存 ${f} -> HTTP ${res.status}`);
-    } catch (e) { log(`刷新 jsDelivr 缓存 ${f} 出错：${e.message}`); }
-  }
-  let onlineOk = false;
-  for (let attempt = 1; attempt <= 8 && !onlineOk; attempt++) {
-    const idxRes = curl(`${CDN_BASE}/index.json?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
-    const jsRes = curl(`${CDN_BASE}/mangabz.js?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
+  // 4) 校验 GitHub Raw（权威源），并尽力刷新 jsDelivr 缓存
+  let rawOk = false;
+  for (let attempt = 1; attempt <= 6 && !rawOk; attempt++) {
+    const idxRes = curl(`${RAW_BASE}/index.json?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
+    const jsRes = curl(`${RAW_BASE}/mangabz.js?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
     const v1 = indexVersion(idxRes.body);
     const v2 = jsVersion(jsRes.body);
     if (v1 === targetVersion && v2 === targetVersion) {
-      onlineOk = true;
-      log(`CDN 校验通过：jsDelivr 上 index.json=${v1}，mangabz.js=${v2}`);
+      rawOk = true;
+      log(`GitHub Raw 校验通过：index.json=${v1}，mangabz.js=${v2}`);
     } else {
-      log(`CDN 校验第 ${attempt} 次：jsDelivr 上 index.json=${v1 || '?'}，mangabz.js=${v2 || '?'}，等待 4 秒重试...`);
-      await new Promise((r) => setTimeout(r, 4000));
+      log(`GitHub Raw 校验第 ${attempt} 次：index.json=${v1 || '?'}，mangabz.js=${v2 || '?'}，等待 3 秒重试...`);
+      await new Promise((r) => setTimeout(r, 3000));
     }
   }
-  log(`========== 自动更新结束：版本 ${targetVersion}，推送=${pushed}，CDN校验=${onlineOk} ==========`);
-  return 0;
+  let cdnOk = false;
+  if (pushed || FORCE || DRY_RUN) {
+    for (const f of SOURCE_FILES) {
+      try {
+        const res = curl(`${CDN_PURGE_BASE}/${f}?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 25 });
+        const throttled = /throttled[^}]*true/i.test(res.body || '') || /throttl/i.test(res.body || '');
+        log(`刷新 jsDelivr 缓存 ${f} -> HTTP ${res.status}${throttled ? '（被 jsDelivr 限流，稍后自动过期）' : ''}`);
+      } catch (e) { log(`刷新 jsDelivr 缓存 ${f} 出错：${e.message}`); }
+    }
+    for (let attempt = 1; attempt <= 4 && !cdnOk; attempt++) {
+      const idxRes = curl(`${CDN_BASE}/index.json?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
+      const jsRes = curl(`${CDN_BASE}/mangabz.js?t=${Date.now()}`, { proxy: route.url, headers: { 'cache-control': 'no-cache' }, timeout: 15 });
+      const v1 = indexVersion(idxRes.body);
+      const v2 = jsVersion(jsRes.body);
+      if (v1 === targetVersion && v2 === targetVersion) {
+        cdnOk = true;
+        log(`jsDelivr 校验通过：index.json=${v1}，mangabz.js=${v2}`);
+      } else {
+        log(`jsDelivr 校验第 ${attempt} 次：index.json=${v1 || '?'}，mangabz.js=${v2 || '?'}（CDN 缓存尚未刷新，GitHub Raw 已是最新）`);
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+    }
+  }
+  log(`========== 自动更新结束：版本 ${targetVersion}，推送=${pushed}，Raw校验=${rawOk}，CDN校验=${cdnOk} ==========`);
+  return rawOk ? 0 : 1;
 }
 
 main().then((code) => process.exit(code)).catch((e) => {
